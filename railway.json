@@ -1,0 +1,1 @@
+{"deploy":{"healthcheckPath":"/api/pieces","healthcheckTimeout":60}}
