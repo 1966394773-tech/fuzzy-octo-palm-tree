@@ -1,6 +1,6 @@
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
-import sqlite3,json,uuid,base64,os
+import sqlite3,json,uuid,base64,os,hmac
 ROOT=Path(__file__).parent
 DATA=Path(os.environ.get('RAILWAY_VOLUME_MOUNT_PATH',str(ROOT)))
 DATA.mkdir(parents=True,exist_ok=True)
@@ -15,9 +15,22 @@ class Handler(BaseHTTPRequestHandler):
   if self.path=='/api/pieces':
    with db() as c: rows=c.execute('SELECT id,image FROM pieces ORDER BY id').fetchall()
    self.js([{'id':i,'image':im} for i,im in rows])
+  elif self.path.split('?')[0]=='/admin':self.send((ROOT/'admin.html').read_bytes(),typ='text/html; charset=utf-8')
   elif self.path.split('?')[0] in ('/','/index.html'):self.send((ROOT/'index.html').read_bytes(),typ='text/html; charset=utf-8')
   else:self.js({'error':'Not found'},404)
  def do_POST(self):
+  if self.path=='/api/admin/reset':
+   secret=os.environ.get('ADMIN_PASSWORD','')
+   if not secret:return self.js({'error':'Administrator password is not configured'},503)
+   try:
+    n=int(self.headers.get('Content-Length',0))
+    if not 0<n<4096:raise ValueError()
+    p=json.loads(self.rfile.read(n))
+    if not hmac.compare_digest(str(p.get('password','')).encode(),secret.encode()):return self.js({'error':'Incorrect password'},403)
+    if p.get('confirm')!='CLEAR':return self.js({'error':'Confirmation required'},400)
+    with db() as c:c.execute('DELETE FROM pieces')
+    return self.js({'ok':True})
+   except Exception:return self.js({'error':'Reset failed'},400)
   if self.path!='/api/pieces':return self.js({'error':'Not found'},404)
   try:
    n=int(self.headers.get('Content-Length',0));assert 0<n<2000000
